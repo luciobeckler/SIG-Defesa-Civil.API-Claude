@@ -55,8 +55,12 @@ services:
       - api
     ports:
       - "80:80"
+      - "443:443"                        # HTTPS; o roteador encaminha a 8082 externa
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx-comum.conf:/etc/nginx/comum.conf:ro   # parte comum aos dois esquemas
+      - ./nginx-tls:/etc/nginx/tls:ro    # vazia ate o certificado chegar
+      - /var/sig-defesa-civil/certs:/etc/nginx/certs:ro
       - ./www:/usr/share/nginx/html:ro   # frontend Angular compilado
 
 volumes:

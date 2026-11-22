@@ -1,0 +1,2 @@
+Pasta incluida pelo nginx (/etc/nginx/tls/*.conf). Fica vazia ate o certificado
+chegar; o ativar_https.sh copia o nginx-tls-modelo.conf para ca.
