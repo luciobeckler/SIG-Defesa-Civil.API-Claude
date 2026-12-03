@@ -54,6 +54,30 @@ namespace SIG_Defesa_Civil.API.Services.Vistoria
                 .MaxAsync(a => (int?)a.Numero) ?? 0;
             proximoNumero += 1;
 
+            // Re-agendamento: só pode haver um ciclo ATIVO por ocorrência.
+            //
+            // Sem isto, cada "Novo Agendamento" acumulava outro ATIVO, e os dois lados
+            // passavam a olhar para registros diferentes — a listagem devolve por Numero
+            // crescente, então a tela pegava o ATIVO mais antigo (`find`) enquanto o
+            // registro da vistoria usa o de maior Numero. Resultado em produção: o botão
+            // "Registrar Vistoria" aparecia porque o agendamento antigo tinha equipe, e o
+            // POST morria em 422 contra o novo, que não tinha. A equipe perdia a vistoria
+            // inteira já preenchida em campo.
+            var ativosAnteriores = await _context.AgendamentosVistoria
+                .Where(a => a.OcorrenciaId == ocorrenciaId && a.Status == StatusAgendamento.ATIVO)
+                .OrderByDescending(a => a.Numero)
+                .ToListAsync();
+
+            // A equipe designada acompanha o re-agendamento: quem não compareceu costuma
+            // ser quem volta. Sem herdar, todo re-agendamento zerava a equipe em silêncio
+            // e travava a etapa 4 até alguém reatribuir — a origem das ocorrências presas.
+            // Continua editável pelo botão "Alterar equipe".
+            var anteriorComEquipe = ativosAnteriores
+                .FirstOrDefault(a => a.Vistoriador1Id.HasValue);
+
+            foreach (var anterior in ativosAnteriores)
+                anterior.Status = StatusAgendamento.CANCELADO;
+
             // Deriva a hora de referência da tentativa a partir do turno e força UTC
             var horaReferencia = request.Turno == TurnoVistoria.MANHA
                 ? new TimeOnly(8, 0)
@@ -68,6 +92,10 @@ namespace SIG_Defesa_Civil.API.Services.Vistoria
                 Status = StatusAgendamento.ATIVO,
                 Data = request.Data,
                 Turno = request.Turno,
+                Vistoriador1Id = anteriorComEquipe?.Vistoriador1Id,
+                Vistoriador2Id = anteriorComEquipe?.Vistoriador2Id,
+                Vistoriador3Id = anteriorComEquipe?.Vistoriador3Id,
+                Vistoriador4Id = anteriorComEquipe?.Vistoriador4Id,
                 AgendadoPorId = usuarioId,
                 AgendadoEm = DateTime.UtcNow
             };
