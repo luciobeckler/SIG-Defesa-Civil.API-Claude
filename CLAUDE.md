@@ -60,7 +60,22 @@ npm start
 - **Protocolo** no formato `AAAA-NNNN` (ex.: `2026-0001`), gerado pela sequence `seq_protocolo_ano`.
 - **Storage de arquivos:** uma pasta por categoria, espelhando a Central de Documentos — ver `Services/Storage/PastasArquivo.cs`. Vale para storage local e Cloudflare R2. Templates de relatório ficam em `/arquivos/templates` (fora do banco).
 - **Notificados** = quem recebeu o relatório (propriedade da ocorrência, **não** uma etapa); podem ser registrados a qualquer momento e não alteram o status. Recebimento `EMAIL` ou `PRESENCIAL` (presencial exige assinatura do notificado).
+- **Um único agendamento ATIVO por ocorrência.** `AgendarAsync` cancela os ATIVO anteriores ao
+  criar o novo e **herda a equipe** do ciclo anterior. A equipe é obrigatória na etapa 4
+  (`RegistrarVistoriaAsync` recusa sem `Vistoriador1Id`), e os dois lados resolvem o agendamento
+  pelo **maior `Numero` entre os ATIVO** — a tela (`agendamentoAtivo`) e o serviço precisam
+  concordar nisso. Quando havia vários ATIVO, a tela pegava o mais antigo (a listagem vem por
+  `Numero` crescente) e liberava a etapa 4 com base numa equipe que o POST não usava: 422 em campo,
+  engolido pelo app como "Salvo localmente". Correção dos registros antigos em
+  `Scripts/Correcao/destravar_agendamentos_sem_equipe.sql`.
 - **Offline-first:** vistorias podem ser preenchidas sem rede (fila local + fotos no Filesystem + sincronização idempotente ao reconectar). A assinatura do munícipe é **obrigatória** para registrar a vistoria.
+- **A fila offline é só para falha de transporte.** Em `submitVistoria`, recusa do servidor
+  (4xx, menos 408/429) sobe como `VistoriaRecusadaError` e aparece na tela com o rascunho
+  intacto; sem rede, timeout e 5xx vão para a fila. Enfileirar uma recusa é perda de dados:
+  o reenvio idêntico é recusado igual, esgota as tentativas e vira `ERROR` invisível.
+  Coberto por `vistoria-offline.service.spec.ts` — não trocar por um `catch` genérico.
+  `HttpErrorResponse` **não** estende `Error`: testar `instanceof Error` descarta a mensagem
+  da API. A fila aparece na listagem sempre que tem item, não só em modo offline.
 - Código, comentários e mensagens de commit em **português**.
 
 ## Fluxo da ocorrência (status)
