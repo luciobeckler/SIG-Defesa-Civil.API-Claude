@@ -16,6 +16,7 @@ namespace SIG_Defesa_Civil.API.Extensions
     using global::SIG_Defesa_Civil.API.Services.Storage;
     using global::SIG_Defesa_Civil.API.Services.Vistoria;
     using Microsoft.AspNetCore.Authentication.JwtBearer;
+    using Microsoft.Extensions.Caching.Memory;
     using Microsoft.AspNetCore.Identity;
     using Microsoft.EntityFrameworkCore;
     using Microsoft.IdentityModel.Tokens;
@@ -125,8 +126,43 @@ namespace SIG_Defesa_Civil.API.Extensions
                         IssuerSigningKey = new SymmetricSecurityKey(key),
                         ClockSkew = TimeSpan.Zero
                     };
+
+                    // Usuário desativado perde o acesso em até 1 minuto, não em 24 h.
+                    //
+                    // O token vale 24 h (jornada de campo) e nada o revogava: quem fosse
+                    // desligado seguia lendo, alterando e excluindo até ele vencer. A
+                    // consulta ao banco tem cache de 60 s por usuário — uma ida ao banco
+                    // por minuto por pessoa logada, não uma por requisição.
+                    options.Events = new JwtBearerEvents
+                    {
+                        OnTokenValidated = async contexto =>
+                        {
+                            var sub = contexto.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                                      ?? contexto.Principal?.FindFirst("sub")?.Value;
+                            if (!int.TryParse(sub, out var usuarioId))
+                            {
+                                contexto.Fail("Token sem identificação de usuário.");
+                                return;
+                            }
+
+                            var cache = contexto.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
+                            var ativo = await cache.GetOrCreateAsync($"usuario-ativo:{usuarioId}", async entrada =>
+                            {
+                                entrada.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60);
+                                var db = contexto.HttpContext.RequestServices.GetRequiredService<DefesaCivilContext>();
+                                return await db.Usuarios.AsNoTracking()
+                                    .Where(u => u.Id == usuarioId)
+                                    .Select(u => (bool?)u.Ativo)
+                                    .FirstOrDefaultAsync() ?? false;
+                            });
+
+                            if (!ativo)
+                                contexto.Fail("Usuário desativado.");
+                        }
+                    };
                 });
 
+            services.AddMemoryCache();
             services.AddAuthorization();
 
             return services;
