@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using SIG_Defesa_Civil.API.Data.DTO.Requests.Ocorrencias;
 using SIG_Defesa_Civil.API.Data.DTO.Responses.Ocorrencias;
 using SIG_Defesa_Civil.API.Data.Models;
@@ -42,7 +42,8 @@ namespace SIG_Defesa_Civil.API.Services.AvaliacaoRisco
                 OcorrenciaId = ocorrenciaId,
                 TipificacaoInicial = request.TipificacaoInicial,
                 GrauRiscoInicial = request.GrauRiscoInicial,
-                AbertaPorUsuarioId = request.AbertaPorUsuarioId > 0 ? request.AbertaPorUsuarioId : null,
+                // Autoria pelo token, como no revelar-dados: o valor do corpo é escolhido pelo cliente.
+                AbertaPorUsuarioId = usuarioId > 0 ? usuarioId : null,
                 RequisicaoSetorDocumento = request.RequisicaoSetorDocumento,
                 Emergencia = request.Emergencia,
                 RegistradoEm = DateTime.UtcNow,
@@ -86,7 +87,7 @@ namespace SIG_Defesa_Civil.API.Services.AvaliacaoRisco
 
             avaliacao.TipificacaoInicial = request.TipificacaoInicial;
             avaliacao.GrauRiscoInicial = request.GrauRiscoInicial;
-            avaliacao.AbertaPorUsuarioId = request.AbertaPorUsuarioId > 0 ? request.AbertaPorUsuarioId : null;
+            avaliacao.AbertaPorUsuarioId = usuarioId > 0 ? usuarioId : null; // do token, não do corpo
             avaliacao.RequisicaoSetorDocumento = request.RequisicaoSetorDocumento;
             avaliacao.Emergencia = request.Emergencia;
             avaliacao.AtualizadoEm = DateTime.UtcNow;

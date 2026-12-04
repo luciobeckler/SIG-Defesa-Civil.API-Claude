@@ -1,4 +1,4 @@
-using SIG_Defesa_Civil.API.Enums;
+﻿using SIG_Defesa_Civil.API.Enums;
 using System.ComponentModel.DataAnnotations;
 
 namespace SIG_Defesa_Civil.API.Data.DTO.Requests.Ocorrencias
@@ -16,8 +16,11 @@ namespace SIG_Defesa_Civil.API.Data.DTO.Requests.Ocorrencias
         [Required] public List<string> TipificacaoInicial { get; set; } = new();
         [Required] public GrauRisco GrauRiscoInicial { get; set; }
 
-        /// <summary>ID do usuário agente que realiza a triagem (diferente do solicitante).</summary>
-        [Required] public int AbertaPorUsuarioId { get; set; }
+        /// <summary>
+        /// IGNORADO. Quem abriu a avaliação vem do token. O campo continua aceito só
+        /// para os APKs já instalados, que ainda o enviam, não receberem 400.
+        /// </summary>
+        public int AbertaPorUsuarioId { get; set; }
 
         /// <summary>Texto de requisição de documentos ao setor. Opcional.</summary>
         public string? RequisicaoSetorDocumento { get; set; }
