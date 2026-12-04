@@ -1,137 +1,119 @@
 #!/usr/bin/env bash
 #
-# Ativa o HTTPS em produção depois que o certificado chegar.
+# Liga o HTTPS em produção com o certificado do emitir_certificado.sh.
 #
-#   bash Scripts/Deploy/ativar_https.sh <fullchain.pem> <privkey.pem> [host]
+#   bash Scripts/Deploy/ativar_https.sh --confirmo-producao
 #
-# Antes de ligar qualquer coisa, valida o que costuma vir errado:
+# ⚠ MUDA O QUE ESTÁ NO AR. Só com aprovação explícita do usuário para ESTA etapa.
 #
-#   1. a chave corresponde ao certificado (par trocado é o erro mais comum);
-#   2. o certificado cobre defesacivil.sabara.mg.gov.br;
-#   3. a cadeia está completa — só o certificado do domínio faz o navegador
-#      funcionar e o aplicativo dos tablets falhar em silêncio, porque o
-#      Android valida a cadeia inteira;
-#   4. o certificado não está vencido.
+# Pré-requisito: emitir_certificado.sh concluído sem --homologacao (par real e
+# aprovado em ~/acme/saida no servidor).
 #
-# Só depois copia os arquivos, ativa o bloco de TLS e recarrega o nginx. Se o
-# `nginx -t` reprovar, desfaz a ativação e deixa a porta 80 como estava.
+# Diferenças em relação à versão anterior deste script, e o porquê:
+#
+#  • Não copia nada da máquina local para ~/app. A versão anterior enviava
+#    nginx.conf, nginx-comum.conf e docker-compose.yml da árvore de trabalho —
+#    e com isso publicaria junto qualquer alteração ainda não aprovada (em
+#    03/12/2026, o lote de segurança inteiro do nginx). O bloco TLS sai do
+#    nginx-tls-modelo.conf do checkout do PRÓPRIO servidor.
+#
+#  • Não recria o contêiner do nginx. As pastas nginx-tls/ e certs/ já estão
+#    montadas nele, e arquivo novo numa pasta montada aparece sozinho. O teste
+#    (nginx -t) roda no contêiner que está no ar e só um reload aplica: a porta
+#    80 não cai em momento nenhum, nem se a configuração reprovar. A versão
+#    anterior recriava ANTES de testar — configuração ruim derrubava tudo até
+#    o rollback.
+#
+# Rollback manual, se preciso depois:
+#   ssh … 'rm ~/app/nginx-tls/tls.conf && docker exec app-nginx-1 nginx -t && docker exec app-nginx-1 nginx -s reload'
 set -euo pipefail
 
-CERT="${1:-}"
-CHAVE_PRIV="${2:-}"
-HOST="${3:-luciobeckler@192.168.8.15}"
 DOMINIO="defesacivil.sabara.mg.gov.br"
+HOST="luciobeckler@192.168.8.15"
 CHAVE_SSH="$HOME/.ssh/id_ed25519_sig"
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-APP="/home/luciobeckler/app"
 CERTS="/var/sig-defesa-civil/certs"
+NGINX="app-nginx-1"
 
-if [ -z "$CERT" ] || [ -z "$CHAVE_PRIV" ]; then
-  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-  exit 1
+if [ "${1:-}" != "--confirmo-producao" ]; then
+  awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"
+  exit 2
 fi
-[ -f "$CERT" ] || { echo "ERRO: não achei o certificado em $CERT"; exit 1; }
-[ -f "$CHAVE_PRIV" ] || { echo "ERRO: não achei a chave em $CHAVE_PRIV"; exit 1; }
 
 sr() { ssh -i "$CHAVE_SSH" -o ConnectTimeout=15 -o BatchMode=yes "$HOST" "$@"; }
 etapa() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
 
-# ── 1. Validação local, antes de tocar no servidor ──────────────────────────
-etapa "1/5  Conferindo o certificado"
-
-if ! command -v openssl >/dev/null; then
-  echo "ERRO: openssl não encontrado — é ele que valida o par e a cadeia."; exit 1
-fi
-
-# O par tem de bater: mesmo módulo no certificado e na chave.
-mod_cert=$(openssl x509 -noout -modulus -in "$CERT" 2>/dev/null | openssl md5)
-mod_chave=$(openssl rsa -noout -modulus -in "$CHAVE_PRIV" 2>/dev/null | openssl md5 \
-            || openssl pkey -noout -text -in "$CHAVE_PRIV" >/dev/null 2>&1 && echo "$mod_cert")
-if [ "$mod_cert" != "$mod_chave" ]; then
-  echo "ERRO: a chave privada não corresponde a este certificado."
-  echo "      (se a chave for EC em vez de RSA, confira manualmente)"
-  exit 1
-fi
-echo "  par certificado/chave: confere"
-
-venc=$(openssl x509 -noout -enddate -in "$CERT" | cut -d= -f2)
-if ! openssl x509 -checkend 0 -noout -in "$CERT" >/dev/null; then
-  echo "ERRO: certificado vencido em $venc"; exit 1
-fi
-echo "  validade: até $venc"
-openssl x509 -checkend 2592000 -noout -in "$CERT" >/dev/null \
-  || echo "  AVISO: vence em menos de 30 dias — já planeje a renovação"
-
-nomes=$(openssl x509 -noout -ext subjectAltName -in "$CERT" 2>/dev/null | tr -d ' ' | tr ',' '\n' | grep -i '^dns:' || true)
-if ! echo "$nomes" | grep -qiE "^DNS:(\*\.sabara\.mg\.gov\.br|${DOMINIO//./\\.})$"; then
-  echo "ERRO: o certificado não cobre $DOMINIO. Nomes encontrados:"
-  echo "$nomes" | sed 's/^/        /'
-  exit 1
-fi
-echo "  cobre $DOMINIO: sim"
-
-# Cadeia: mais de um certificado no arquivo. Só um significa fullchain faltando.
-qtd=$(grep -c "BEGIN CERTIFICATE" "$CERT" || true)
-if [ "$qtd" -lt 2 ]; then
-  echo "ERRO: o arquivo tem só $qtd certificado — falta a cadeia intermediária."
-  echo "      Assim o site abre no navegador mas o aplicativo dos tablets falha,"
-  echo "      porque o Android valida a cadeia inteira. Peça o 'fullchain'."
-  exit 1
-fi
-echo "  cadeia: $qtd certificados no arquivo"
-
-# ── 2. Enviar certificado ───────────────────────────────────────────────────
-etapa "2/5  Instalando no servidor"
-sr "mkdir -p /tmp/certs-novo"
-scp -i "$CHAVE_SSH" -q "$CERT" "$HOST:/tmp/certs-novo/fullchain.pem"
-scp -i "$CHAVE_SSH" -q "$CHAVE_PRIV" "$HOST:/tmp/certs-novo/privkey.pem"
-# O diretório de certificados é de root; o docker escreve por ele.
+# ── 1. Pré-condições — qualquer falha aqui para sem tocar em nada ────────────
+etapa "1/6  Pré-condições"
 sr "set -e
-  docker run --rm -v $CERTS:/destino -v /tmp/certs-novo:/origem:ro alpine:3.20 sh -c '
-    mkdir -p /destino
+  [ -s ~/acme/saida/fullchain.pem ] || { echo '  ERRO: não há certificado real em ~/acme/saida. Rode emitir_certificado.sh antes.'; exit 1; }
+  ~/acme/validar_certificado.sh ~/acme/saida/fullchain.pem ~/acme/saida/privkey.pem
+  [ -f ~/app/nginx-tls-modelo.conf ] || { echo '  ERRO: ~/app/nginx-tls-modelo.conf não existe no servidor.'; exit 1; }
+  montagens=\$(docker inspect $NGINX --format '{{range .Mounts}}{{.Destination}} {{end}}')
+  for m in /etc/nginx/tls /etc/nginx/certs; do
+    echo \"\$montagens\" | grep -qw \"\$m\" || { echo \"  ERRO: \$m não está montado no $NGINX — este script não recria contêiner.\"; exit 1; }
+  done
+  echo '  ok  pastas de TLS e certificados montadas no contêiner no ar'
+  docker exec $NGINX nginx -t 2>&1 | grep -q successful || { echo '  ERRO: o nginx JÁ reprova a configuração atual, antes de qualquer mudança. Investigar antes.'; exit 1; }
+  echo '  ok  configuração atual do nginx aprovada (ponto de partida limpo)'"
+
+# ── 2. Certificado no lugar ─────────────────────────────────────────────────
+etapa "2/6  Instalando o certificado em $CERTS"
+# O diretório é de root; o contêiner escreve por ele. O par anterior (se houver)
+# vira .anterior. Isto sozinho não muda nada no ar: nenhum bloco aponta para
+# esses arquivos até a etapa 3.
+sr "docker run --rm --user 0 --entrypoint sh -v ~/acme/saida:/origem:ro -v $CERTS:/destino \"\$(cat ~/acme/imagem.txt)\" -c '
+    set -e
+    [ -f /destino/fullchain.pem ] && cp -p /destino/fullchain.pem /destino/fullchain.pem.anterior
+    [ -f /destino/privkey.pem ]   && cp -p /destino/privkey.pem   /destino/privkey.pem.anterior
     cp /origem/fullchain.pem /destino/fullchain.pem
     cp /origem/privkey.pem   /destino/privkey.pem
-    chmod 644 /destino/fullchain.pem
-    chmod 600 /destino/privkey.pem
-    ls -l /destino'
-  rm -rf /tmp/certs-novo"
+    chmod 644 /destino/fullchain.pem; chmod 600 /destino/privkey.pem
+    ls -l /destino | sed \"s/^/      /\"'"
 
-# ── 3. Ativar o bloco de TLS ────────────────────────────────────────────────
-etapa "3/5  Ativando o bloco HTTPS"
-scp -i "$CHAVE_SSH" -q "$REPO/nginx-tls-modelo.conf" "$HOST:$APP/nginx-tls/tls.conf"
-scp -i "$CHAVE_SSH" -q "$REPO/nginx-comum.conf" "$HOST:$APP/nginx-comum.conf"
-scp -i "$CHAVE_SSH" -q "$REPO/nginx.conf" "$HOST:$APP/nginx.conf"
-scp -i "$CHAVE_SSH" -q "$REPO/docker-compose.yml" "$HOST:$APP/docker-compose.yml"
+# ── 3 e 4. Bloco TLS + teste no contêiner no ar ─────────────────────────────
+etapa "3/6  Ativando o bloco HTTPS (do checkout do servidor)"
+sr "cp ~/app/nginx-tls-modelo.conf ~/app/nginx-tls/tls.conf && echo '  ok  nginx-tls/tls.conf criado'"
 
-# ── 4. Testar antes de aplicar; desfazer se reprovar ────────────────────────
-etapa "4/5  Testando a configuração"
-# Recria para pegar as montagens novas (mount novo não entra em container velho).
-sr "cd $APP && docker compose up -d --force-recreate nginx" >/dev/null 2>&1 || true
-sleep 4
-if sr "cd $APP && docker compose exec -T nginx nginx -t < /dev/null" 2>&1 | grep -q "successful"; then
-  echo "  nginx -t: aprovado"
-  sr "cd $APP && docker compose exec -T nginx nginx -s reload < /dev/null" >/dev/null 2>&1 || true
+etapa "4/6  nginx -t no contêiner no ar"
+if sr "docker exec $NGINX nginx -t" 2>&1 | grep -q successful; then
+  echo "  ok  aprovado — recarregando (sem queda)"
+  sr "docker exec $NGINX nginx -s reload"
 else
-  echo "  nginx -t REPROVOU — desfazendo para não derrubar a porta 80:"
-  sr "cd $APP && docker compose exec -T nginx nginx -t < /dev/null" 2>&1 | tail -5 | sed 's/^/      /'
-  sr "rm -f $APP/nginx-tls/tls.conf && cd $APP && docker compose up -d --force-recreate nginx" >/dev/null 2>&1
-  echo "  bloco HTTPS removido; HTTP segue como estava."
+  echo "  REPROVADO — desfazendo. A configuração nunca foi carregada: a porta 80 não caiu."
+  sr "docker exec $NGINX nginx -t" 2>&1 | tail -4 | sed 's/^/      /'
+  sr "rm -f ~/app/nginx-tls/tls.conf && docker exec $NGINX nginx -t 2>&1 | tail -1"
   exit 1
 fi
 
-# ── 5. Conferência de fora ──────────────────────────────────────────────────
-etapa "5/5  Conferindo de fora"
-sleep 3
-for alvo in "https://$DOMINIO:8082/" "https://$DOMINIO/" "http://179.106.96.58:8081/"; do
-  printf '  %-45s ' "$alvo"
+# ── 5. Conferência ──────────────────────────────────────────────────────────
+etapa "5/6  Conferindo"
+sleep 2
+echo "  cadeia SERVIDA pelo nginx, contra só as raízes do APK (Android 7.0):"
+sr "set -e; t=\$(mktemp -d); trap 'rm -rf \$t' EXIT
+  openssl s_client -connect 127.0.0.1:443 -servername $DOMINIO -showcerts </dev/null 2>/dev/null \
+    | awk '/BEGIN CERT/,/END CERT/' > \$t/servida.pem
+  awk -v d=\$t '/BEGIN CERTIFICATE/{n++} {print > (d \"/c\" n \".pem\")}' \$t/servida.pem
+  cat \$t/c[2-9]*.pem > \$t/inter.pem
+  cat /etc/ssl/certs/ISRG_Root_X1.pem /etc/ssl/certs/ISRG_Root_X2.pem > \$t/raizes.pem
+  openssl verify -no-CApath -no-CAstore -CAfile \$t/raizes.pem -untrusted \$t/inter.pem \
+    -purpose sslserver -verify_hostname $DOMINIO \$t/c1.pem >/dev/null \
+    && echo '    ok  tablet com Android 7.0 aceita' \
+    || { echo '    FALHOU — o nginx serve uma cadeia que o Android 7.0 recusa. Considere desfazer.'; exit 1; }"
+
+for alvo in "https://$DOMINIO:8082/" "http://179.106.96.58:8081/" "http://192.168.8.15/"; do
+  printf '  %-44s ' "$alvo"
   curl -s -o /dev/null -m 25 -w '%{http_code}\n' "$alvo" || echo "sem resposta"
 done
-echo
-echo "  cadeia como o tablet vê (sem -k, validação real):"
-if curl -s -o /dev/null -m 25 "https://$DOMINIO:8082/" 2>/dev/null; then
-  echo "    cadeia aceita sem avisos — o aplicativo vai funcionar"
-else
-  echo "    AVISO: a validação falhou. Se o HTTP responde e este não, é a cadeia."
-  echo "    Rode: openssl s_client -connect $DOMINIO:8082 -servername $DOMINIO </dev/null"
-fi
-printf '\n\033[1mHTTPS ativado. Próximo passo: APK 1.7 com o domínio novo.\033[0m\n'
+echo "  (https sem -k: a validação da cadeia é real. 8081 e IP interno seguem em HTTP de propósito — os tablets dependem deles.)"
+
+# ── 6. Renovação automática ────────────────────────────────────────────────
+etapa "6/6  Ligando a renovação diária"
+sr "set -e
+  ( crontab -l 2>/dev/null | grep -v '# sig-renovar-certificado'
+    echo '17 3 * * * \$HOME/acme/renovar_certificado.sh >/dev/null 2>&1 # sig-renovar-certificado' ) | crontab -
+  crontab -l | grep sig-renovar-certificado | sed 's/^/      /'
+  ~/acme/renovar_certificado.sh && echo \"  ok  primeira execução limpa; validade: \$(cat ~/acme/dias_restantes) dias\""
+
+printf '\n\033[1mHTTPS ligado em https://%s:8082\033[0m\n' "$DOMINIO"
+echo "Sem redirecionamento de HTTP e sem HSTS, de propósito: os tablets seguem em HTTP"
+echo "até o APK com as raízes embutidas estar em todos. Ver S-05 no plano de segurança."
