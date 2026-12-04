@@ -19,7 +19,19 @@ namespace SIG_Defesa_Civil.API.Data.Models.Tabelas
 
         public AcaoLgpd Acao { get; set; }
         public string? IpOrigem { get; set; }
+
+        /// <summary>
+        /// User-Agent real de quem fez o acesso. A justificativa era gravada aqui,
+        /// o que perdia o dado técnico e deixava a auditoria sem como distinguir
+        /// de onde partiu o acesso.
+        /// </summary>
         public string? UserAgent { get; set; }
+
+        /// <summary>
+        /// Motivo declarado para ver dado pessoal sem máscara (exigência da LGPD).
+        /// Preenchido na revelação de dados sensíveis; nulo nas demais ações.
+        /// </summary>
+        public string? Justificativa { get; set; }
         public DateTime RegistradoEm { get; set; } = DateTime.UtcNow;
 
         // Navegação

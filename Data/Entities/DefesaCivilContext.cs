@@ -52,6 +52,12 @@
             {
                 entity.Property(o => o.Status).HasConversion<string>();
 
+                // Teto de tamanho: a abertura é um endpoint público, e sem limite
+                // cada requisição pode gravar megabytes de texto (o nginx só corta
+                // em 20 MB). A validação do controller devolve 400 com mensagem
+                // legível; isto aqui é a rede de proteção no banco.
+                entity.Property(o => o.DescricaoProblema).HasMaxLength(2000);
+
                 // Índices de performance para listagem/filtro
                 entity.HasIndex(o => o.Protocolo).IsUnique();
                 entity.HasIndex(o => o.Status);
@@ -99,6 +105,14 @@
                     .WithOne(o => o.Localizacao)
                     .HasForeignKey<Localizacao>(l => l.OcorrenciaId)
                     .OnDelete(DeleteBehavior.Cascade);
+
+                // Mesmo motivo do DescricaoProblema: entrada pública sem teto.
+                entity.Property(l => l.Endereco).HasMaxLength(200);
+                entity.Property(l => l.Bairro).HasMaxLength(100);
+                entity.Property(l => l.Cidade).HasMaxLength(100);
+                entity.Property(l => l.Complemento).HasMaxLength(100);
+                // 500: o maior ponto de referência já gravado tem 292 caracteres.
+                entity.Property(l => l.Referencia).HasMaxLength(500);
 
                 entity.HasIndex(l => l.Bairro);
                 entity.HasIndex(l => l.Cep);

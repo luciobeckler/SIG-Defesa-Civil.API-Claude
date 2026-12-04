@@ -81,7 +81,9 @@ namespace SIG_Defesa_Civil.API.Services.Ocorrencia
         Task<OcorrenciaDadosSensiveisDto> RevelarDadosSensiveisAsync(
             int ocorrenciaId,
             RevelarDadosRequest request,
-            string ipOrigem);
+            string ipOrigem,
+            int usuarioId,
+            string? userAgent);
 
         // ── Documentos ────────────────────────────────────────────────────────────
 

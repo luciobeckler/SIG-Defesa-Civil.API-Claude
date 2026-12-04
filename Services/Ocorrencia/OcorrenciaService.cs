@@ -433,11 +433,14 @@ namespace SIG_Defesa_Civil.API.Services.Ocorrencia
         public async Task<OcorrenciaDadosSensiveisDto> RevelarDadosSensiveisAsync(
             int ocorrenciaId,
             RevelarDadosRequest request,
-            string ipOrigem)
+            string ipOrigem,
+            int usuarioId,
+            string? userAgent)
         {
+            // usuarioId vem do token, nunca do corpo: é quem o log de LGPD vai apontar.
             _logger.LogInformation(
                 "Revelação de dados sensíveis. Ocorrência: {OcorrenciaId}, Usuário: {UsuarioId}",
-                ocorrenciaId, request.UsuarioId);
+                ocorrenciaId, usuarioId);
 
             await using var transaction = await _context.Database.BeginTransactionAsync();
 
@@ -448,12 +451,20 @@ namespace SIG_Defesa_Civil.API.Services.Ocorrencia
                         "Justificativa obrigatória deve ter no mínimo 10 caracteres (compliance LGPD)");
 
                 var usuario = await _context.Usuarios
-                    .FirstOrDefaultAsync(u => u.Id == request.UsuarioId && u.Ativo)
+                    .FirstOrDefaultAsync(u => u.Id == usuarioId && u.Ativo)
                     ?? throw new InvalidOperationException("Usuário inválido ou inativo");
 
-                if (usuario.TipoUsuario == TipoUsuario.CIDADAO)
+                // Lista do que pode, não do que não pode. A regra anterior barrava
+                // só CIDADAO — e como essas contas foram todas removidas quando o
+                // solicitante virou owned entity, ela não barrava mais ninguém.
+                var perfisAutorizados = new[]
+                {
+                    TipoUsuario.ATENDENTE, TipoUsuario.VISTORIADOR, TipoUsuario.ADMIN
+                };
+
+                if (!perfisAutorizados.Contains(usuario.TipoUsuario))
                     throw new UnauthorizedAccessException(
-                        "Cidadãos não têm permissão para acessar dados sensíveis de outras ocorrências");
+                        "Seu perfil não tem permissão para ver dados pessoais sem máscara.");
 
                 var ocorrencia = await _context.Ocorrencias
                     .Include(o => o.Localizacao)
@@ -466,11 +477,12 @@ namespace SIG_Defesa_Civil.API.Services.Ocorrencia
                 // Log LGPD obrigatório dentro da transação — se falhar, rollback
                 var logAcesso = new LogAcessoLgpd
                 {
-                    UsuarioId = request.UsuarioId,
+                    UsuarioId = usuarioId,
                     OcorrenciaId = ocorrenciaId,
                     Acao = AcaoLgpd.VISUALIZOU,
                     IpOrigem = ipOrigem,
-                    UserAgent = request.Justificativa,
+                    UserAgent = userAgent,
+                    Justificativa = request.Justificativa,
                     RegistradoEm = DateTime.UtcNow
                 };
 

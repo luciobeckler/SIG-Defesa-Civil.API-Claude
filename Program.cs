@@ -1,4 +1,4 @@
-using SIG_Defesa_Civil.API.Extensions;
+﻿using SIG_Defesa_Civil.API.Extensions;
 using SIG_Defesa_Civil.API.Infrastructure.Seeders;
 using System.Text.Json.Serialization;
 
@@ -18,6 +18,7 @@ builder.Services.AddDatabaseConfiguration(builder.Configuration, builder.Environ
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddCorsConfiguration(builder.Configuration);
 builder.Services.AddDependencyInjectionConfiguration(builder.Configuration);
+builder.Services.AddRateLimitingConfiguration();
 
 var app = builder.Build();
 
@@ -46,6 +47,13 @@ app.UseHttpsRedirection();
 app.UseCors("FrontendPolicy");
 
 app.UseAuthentication();
+
+// DEPOIS da autenticação, de propósito: o limite é por usuário quando há login
+// (RateLimitingExtensions.ChaveDeParticao). Antes dela, ninguém aparece logado e
+// a equipe do balcão cairia na cota de IP da abertura pública — que trava o
+// atendimento. Validar o token antes custa um HMAC, sem acesso ao banco.
+app.UseRateLimiter();
+
 app.UseAuthorization();
 
 app.MapControllers();

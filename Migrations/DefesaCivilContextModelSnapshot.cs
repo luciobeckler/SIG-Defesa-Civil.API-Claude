@@ -252,7 +252,8 @@ namespace SIG_Defesa_Civil.API.Migrations
 
                     b.Property<string>("DescricaoProblema")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<int?>("ExcluidoPorId")
                         .HasColumnType("integer");
@@ -663,24 +664,28 @@ namespace SIG_Defesa_Civil.API.Migrations
 
                     b.Property<string>("Bairro")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Cep")
                         .HasColumnType("text");
 
                     b.Property<string>("Cidade")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Complemento")
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Coordenada")
                         .HasColumnType("text");
 
                     b.Property<string>("Endereco")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Numero")
                         .HasColumnType("text");
@@ -692,7 +697,8 @@ namespace SIG_Defesa_Civil.API.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("Referencia")
-                        .HasColumnType("text");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("Uf")
                         .IsRequired()
@@ -726,6 +732,9 @@ namespace SIG_Defesa_Civil.API.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("IpOrigem")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Justificativa")
                         .HasColumnType("text");
 
                     b.Property<int?>("OcorrenciaId")
