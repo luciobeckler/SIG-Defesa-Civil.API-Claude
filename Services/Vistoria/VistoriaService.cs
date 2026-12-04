@@ -286,6 +286,27 @@ namespace SIG_Defesa_Civil.API.Services.Vistoria
         // ETAPA 4 — VISTORIA PRESENCIAL
         // ═══════════════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// Término não pode ser anterior ao início. Igual é aceito.
+        /// </summary>
+        /// <remarks>
+        /// A regra recusava término IGUAL ao início — e a tela, ao enviar no mesmo
+        /// minuto em que o formulário abriu, mandava exatamente isso. Junto com a
+        /// tela trocando o término pela hora do envio (sem editar), quem retomava um
+        /// rascunho em outro dia, mais cedo que o início, era recusado sempre. A
+        /// mensagem agora traz os dois horários, para a pessoa saber o que ajustar.
+        /// A comparação é só de horário porque a vistoria acontece num único dia
+        /// (DataVistoria); uma visita que atravesse a meia-noite não é representável.
+        /// </remarks>
+        private static void ValidarHorarios(TimeSpan inicio, TimeSpan termino)
+        {
+            if (termino < inicio)
+                throw new InvalidOperationException(
+                    $"O término da vistoria ({termino.Hours:00}:{termino.Minutes:00}) está antes do início " +
+                    $"({inicio.Hours:00}:{inicio.Minutes:00}). " +
+                    "Ajuste os horários e envie de novo.");
+        }
+
         public async Task<VistoriaDto> RegistrarVistoriaAsync(
             int ocorrenciaId,
             RegistrarVistoriaRequest request,
@@ -301,8 +322,7 @@ namespace SIG_Defesa_Civil.API.Services.Vistoria
                     $"A vistoria só pode ser registrada quando a ocorrência está VISTORIA_SOLICITADA. " +
                     $"Status atual: {ocorrencia.Status}.");
 
-            if (request.HorarioTermino <= request.HorarioInicio)
-                throw new InvalidOperationException("O horário de término deve ser posterior ao horário de início.");
+            ValidarHorarios(request.HorarioInicio, request.HorarioTermino);
 
             // Resolve o agendamento de origem: o informado, ou o ATIVO da ocorrência.
             // A equipe executora é derivada dos vistoriadores designados nele.
@@ -442,8 +462,7 @@ namespace SIG_Defesa_Civil.API.Services.Vistoria
                 ?? throw new InvalidOperationException(
                     $"Vistoria {vistoriaId} não encontrada. Use o endpoint de criação (POST).");
 
-            if (request.HorarioTermino <= request.HorarioInicio)
-                throw new InvalidOperationException("O horário de término deve ser posterior ao horário de início.");
+            ValidarHorarios(request.HorarioInicio, request.HorarioTermino);
 
             // A equipe executora não é alterada aqui — ela é definida na atribuição do agendamento.
             vistoria.DataVistoria = request.DataVistoria;
