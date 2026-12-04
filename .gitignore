@@ -364,3 +364,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Bloco HTTPS ativo: criado no servidor pelo ativar_https.sh a partir do
+# nginx-tls-modelo.conf. Ignorado para um git clean nao apagar o HTTPS em uso.
+nginx-tls/*.conf
