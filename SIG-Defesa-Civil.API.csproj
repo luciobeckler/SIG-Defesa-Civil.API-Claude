@@ -12,22 +12,47 @@
 	<NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
 
+  <!--
+    Versões fixas, sem curinga: um build tem de produzir sempre o mesmo binário.
+    Com "3.7.*", cada build no servidor podia trazer um AWSSDK diferente, sem
+    ninguém ter decidido isso. Fixado na versão que já resolvia (3.7.511.8).
+
+    A linha 8.0 está nos últimos patches (o .NET 8 perdeu suporte em 10/11/2026).
+    Conferir com: dotnet list package \-\-vulnerable \-\-include-transitive
+  -->
   <ItemGroup>
-    <PackageReference Include="AWSSDK.S3" Version="3.7.*" />
+    <PackageReference Include="AWSSDK.S3" Version="3.7.511.8" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.0">
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.34" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.34" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.34">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.0">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.34">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
+  </ItemGroup>
+
+  <!--
+    Dependências transitivas com vulnerabilidade conhecida, fixadas na versão
+    corrigida porque os pacotes acima ainda as puxariam numa versão antiga:
+      System.Text.Json 8.0.0              — negação de serviço (GHSA-hh2w-p6rv-4g7w, GHSA-8g4q-xg66-9fp4)
+      Microsoft.Extensions.Caching.Memory — negação de serviço (GHSA-qj66-m88j-hmgj)
+      Npgsql 8.0.0                        — injeção via estouro de mensagem (GHSA-x9vc-6hfv-hg8c)
+      System.IdentityModel.Tokens.Jwt /
+      Microsoft.IdentityModel.JsonWebTokens 7.0.3 — negação de serviço (GHSA-59j7-ghrg-fj52)
+  -->
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="8.0.1" />
+    <PackageReference Include="Npgsql" Version="8.0.9" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="7.7.3" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="7.7.3" />
   </ItemGroup>
 
   <ItemGroup>
