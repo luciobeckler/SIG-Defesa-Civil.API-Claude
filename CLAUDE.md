@@ -78,6 +78,33 @@ npm start
   da API. A fila aparece na listagem sempre que tem item, não só em modo offline.
 - Código, comentários e mensagens de commit em **português**.
 
+## Segurança — invariantes
+
+- **Controllers fechados por padrão.** `[Authorize]` na classe; `[AllowAnonymous]` só na abertura
+  pública (`POST /ocorrencias`) e no acompanhamento (`GET /acompanhar`, `/acompanhar/relatorio`).
+  Rota nova nasce fechada.
+- **Identidade sempre do token** (`ObterUsuarioIdInterno()`), nunca de campo do corpo — inclusive no
+  `revelar-dados`, cujo log de LGPD aponta quem acessou.
+- **Rate limiting** (`Extensions/RateLimitingExtensions.cs`): `UseRateLimiter()` vem **depois** de
+  `UseAuthentication()`, porque a cota é por usuário quando há login e por IP quando não há. A equipe
+  registra ocorrências pela mesma rota pública que o cidadão; com cota só por IP, o balcão trava.
+- **Upload público** passa pelo `Helper/ValidadorArquivoUpload.cs`: extensão permitida **e** *magic bytes*.
+- **IP do cliente** confia no `X-Forwarded-For` só porque o nginx o sobrescreve com `$remote_addr`
+  (`nginx-comum.conf`). Voltar a `$proxy_add_x_forwarded_for` torna o IP da auditoria forjável.
+- **`.dockerignore`:** nunca `**/*.sql` — `Scripts/BI/views_bi.sql` é recurso embutido; sem ele as
+  views de BI somem no startup sem erro visível.
+
+## Operação no servidor
+
+- **`~/app/www/app/` guarda os APKs** distribuídos aos tablets e **não vem no build**. Toda troca de
+  `www` precisa levá-la junto.
+- **`nginx-comum.conf` e `nginx.conf` são bind mount de arquivo**: depois de alterá-los, recriar o
+  contêiner (`docker compose up -d --force-recreate nginx`) — reload não enxerga o arquivo novo.
+- **Backup:** `Scripts/Deploy/servidor/backup.sh` (instalado em `~/ops`, cron diário) e
+  `ensaiar_restauracao.sh`. Arquivos `auto-*` em `~/backups`; a retenção nunca toca os manuais.
+- **HTTPS:** `Scripts/Deploy/emitir_certificado.sh` (DNS-01 via acme-dns) e `ativar_https.sh`
+  (exige `--confirmo-producao`, não copia arquivos locais, não recria contêiner).
+
 ## Fluxo da ocorrência (status)
 
 `ABERTA → EM_AVALIACAO → VISTORIA_SOLICITADA → VISTORIA_REALIZADA → NOTIFICADA → ENCERRADA` (+ `CANCELADA`).

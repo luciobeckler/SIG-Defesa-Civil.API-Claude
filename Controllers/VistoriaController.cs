@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SIG_Defesa_Civil.API.Data.DTO.Requests.Ocorrencias;
 using SIG_Defesa_Civil.API.Data.DTO.Responses.Ocorrencias;
@@ -10,6 +11,9 @@ namespace SIG_Defesa_Civil.API.Controllers
 {
     [ApiController]
     [Route("api/v1/ocorrencias/{ocorrenciaId:int}")]
+    // Fechado por padrao. O que e legitimamente publico leva [AllowAnonymous]
+    // explicito na acao — e so a abertura e o acompanhamento do cidadao sao.
+    [Authorize]
     [Produces("application/json")]
     public class VistoriaController : DefesaCivilBaseController
     {

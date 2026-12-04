@@ -1,4 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
+using SIG_Defesa_Civil.API.Extensions;
+using SIG_Defesa_Civil.API.Helper;
+using Microsoft.AspNetCore.Mvc;
 using SIG_Defesa_Civil.API.Data.DTO.Requests;
 using SIG_Defesa_Civil.API.Data.DTO.Requests.Arquivos;
 using SIG_Defesa_Civil.API.Data.DTO.Requests.Ocorrencias;
@@ -16,6 +20,9 @@ namespace SIG_Defesa_Civil.API.Controllers
 {
     [ApiController]
     [Route("api/v1/ocorrencias")]
+    // Fechado por padrao. O que e legitimamente publico leva [AllowAnonymous]
+    // explicito na acao — e so a abertura e o acompanhamento do cidadao sao.
+    [Authorize]
     [Produces("application/json")]
     public class OcorrenciaController : DefesaCivilBaseController
     {
@@ -53,6 +60,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <response code="201">Ocorrência criada com sucesso</response>
         /// <response code="400">Dados inválidos ou ausentes</response>
         /// <response code="503">Sistema temporariamente indisponível (falha no armazenamento)</response>
+        // Abertura publica: o cidadao nao tem conta no sistema.
+        [AllowAnonymous]
+        [EnableRateLimiting(RateLimitingExtensions.AberturaPublica)]
         [HttpPost]
         [Consumes("multipart/form-data")]
         [ProducesResponseType(typeof(ApiResponse<OcorrenciaCriadaDto>), StatusCodes.Status201Created)]
@@ -117,6 +127,13 @@ namespace SIG_Defesa_Civil.API.Controllers
                         "É obrigatório enviar ao menos uma foto do local",
                         ErrosRequisicoes.ARQUIVOS_AUSENTES));
 
+                // Teto de fotos: era ilimitado, e um envio só podia carregar centenas
+                // de imagens até esbarrar no limite de 20 MB do nginx.
+                if (fotos.Count > ValidadorArquivoUpload.MaximoFotos)
+                    return BadRequest(ApiResponse<object>.Error(
+                        $"Envie no máximo {ValidadorArquivoUpload.MaximoFotos} fotos por ocorrência.",
+                        ErrosRequisicoes.VALIDACAO_FALHOU));
+
                 // Mapeia campos tipados → ArquivoUploadDto com TipoArquivo correto
                 request.Arquivos = new List<ArquivoUploadDto>
                 {
@@ -125,12 +142,22 @@ namespace SIG_Defesa_Civil.API.Controllers
                 request.Arquivos.AddRange(fotos.Select(f =>
                     new ArquivoUploadDto { TipoArquivo = TipoArquivo.FOTO_CIDADAO, File = f }));
 
-                const long maxFileSize = 10 * 1024 * 1024; // 10 MB
-                var arquivoGrande = request.Arquivos.FirstOrDefault(a => a.File.Length > maxFileSize);
-                if (arquivoGrande != null)
-                    return BadRequest(ApiResponse<object>.Error(
-                        $"Arquivo '{arquivoGrande.File.FileName}' excede o tamanho máximo de 10MB",
-                        ErrosRequisicoes.ARQUIVO_MUITO_GRANDE));
+                // Extensão permitida E conteúdo correspondente. Antes só o tamanho era
+                // conferido: a extensão vinha do nome enviado pelo cliente e ia direto
+                // para o disco, então o servidor guardava e servia arquivo arbitrário.
+                foreach (var arquivo in request.Arquivos)
+                {
+                    var recusa = await ValidadorArquivoUpload.ValidarAsync(arquivo.File);
+                    if (recusa != null)
+                    {
+                        _logger.LogWarning(
+                            "Upload recusado na abertura pública. IP: {IP}, Motivo: {Motivo}",
+                            ipOrigem, recusa);
+
+                        return BadRequest(ApiResponse<object>.Error(
+                            recusa, ErrosRequisicoes.ARQUIVO_MUITO_GRANDE));
+                    }
+                }
 
                 var resultado = await _ocorrenciaService.CriarOcorrenciaAsync(request);
 
@@ -177,6 +204,10 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <response code="400">Protocolo ou identificação não informados</response>
         /// <response code="403">A identificação não corresponde ao solicitante, ou a ocorrência não tem como ser conferida</response>
         /// <response code="404">Protocolo não encontrado</response>
+        // Consulta publica: protegida por protocolo + identificacao do solicitante,
+        // nao por sessao. Devolve dados mascarados.
+        [AllowAnonymous]
+        [EnableRateLimiting(RateLimitingExtensions.ConsultaPublica)]
         [HttpGet("acompanhar")]
         [ProducesResponseType(typeof(ApiResponse<OcorrenciaDetalheDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
@@ -507,7 +538,10 @@ namespace SIG_Defesa_Civil.API.Controllers
         {
             try
             {
-                var resultado = await _ocorrenciaService.RevelarDadosSensiveisAsync(id, request, ObterIpCliente());
+                var resultado = await _ocorrenciaService.RevelarDadosSensiveisAsync(
+                    id, request, ObterIpCliente(),
+                    ObterUsuarioIdInterno(),
+                    Request.Headers.UserAgent.FirstOrDefault());
                 return Ok(ApiResponse<OcorrenciaDadosSensiveisDto>.Success(resultado));
             }
             catch (UnauthorizedAccessException ex)
@@ -799,6 +833,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// </summary>
         /// <response code="200">Arquivo do relatório</response>
         /// <response code="404">Relatório ainda não disponível</response>
+        // Idem: mesma conferencia de protocolo + identificacao.
+        [AllowAnonymous]
+        [EnableRateLimiting(RateLimitingExtensions.ConsultaPublica)]
         [HttpGet("acompanhar/relatorio")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -1247,6 +1284,27 @@ namespace SIG_Defesa_Civil.API.Controllers
             // faltar nas áreas de risco, e sem referência a visita se perde.
             if (string.IsNullOrWhiteSpace(request.Local?.Referencia))
                 erros.Add("Ponto de referência é obrigatório");
+
+            // Teto de tamanho. A abertura é pública: sem isto, cada requisição pode
+            // gravar megabytes de texto até o limite de 20 MB do nginx, o que enche
+            // o banco e estoura a exportação em Excel e a geração do relatório.
+            // Os limites espelham os HasMaxLength do DefesaCivilContext.
+            void LimitarTexto(string? valor, int maximo, string rotulo)
+            {
+                if (!string.IsNullOrEmpty(valor) && valor.Length > maximo)
+                    erros.Add($"{rotulo} excede o limite de {maximo} caracteres");
+            }
+
+            LimitarTexto(request.DescricaoProblema, 2000, "Descrição do problema");
+            LimitarTexto(request.Cidadao?.Nome, 200, "Nome do cidadão");
+            LimitarTexto(request.Cidadao?.Email, 200, "E-mail");
+            LimitarTexto(request.Cidadao?.Celular, 50, "Celular");
+            LimitarTexto(request.Cidadao?.Telefone, 50, "Telefone");
+            LimitarTexto(request.Local?.Endereco, 200, "Endereço");
+            LimitarTexto(request.Local?.Bairro, 100, "Bairro");
+            LimitarTexto(request.Local?.Cidade, 100, "Cidade");
+            LimitarTexto(request.Local?.Complemento, 100, "Complemento");
+            LimitarTexto(request.Local?.Referencia, 500, "Ponto de referência");
 
             return erros;
         }

@@ -28,3 +28,17 @@ README.md
 !.git/config
 !.git/packed-refs
 !.git/refs/heads/**
+# Artefatos que existem em ~/app no servidor mas não fazem parte da API: dumps
+# com dados pessoais e as cópias do frontend. Padrões ancorados na raiz de
+# propósito — NÃO trocar por **/*.sql: Scripts/BI/views_bi.sql é recurso
+# embutido no assembly, e sem ele as views de BI são derrubadas no startup e
+# não voltam (o Power BI fica sem fonte, sem erro visível).
+backup_*.sql
+import.sql
+www
+www.anterior
+www_antigo
+www.novo
+www.falha
+nginx-tls
+nginx-extra

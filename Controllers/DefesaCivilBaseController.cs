@@ -32,6 +32,16 @@ namespace SIG_Defesa_Civil.API.Controllers
             public const string Sub = "sub";
         }
 
+        /// <summary>
+        /// IP de quem fez a requisição, para log e auditoria de LGPD.
+        /// </summary>
+        /// <remarks>
+        /// Confia no <c>X-Forwarded-For</c>, e isso só é seguro porque o nginx o
+        /// <b>sobrescreve</b> com <c>$remote_addr</c> (ver <c>nginx-comum.conf</c>)
+        /// e a API só escuta em <c>127.0.0.1</c>, inalcançável sem passar por ele.
+        /// Se um dia o nginx voltar a usar <c>$proxy_add_x_forwarded_for</c>, este
+        /// valor passa a ser escolhido pelo cliente — e a auditoria, inútil.
+        /// </remarks>
         protected string ObterIpCliente()
         {
             var forwarded = Request.Headers["X-Forwarded-For"].FirstOrDefault();

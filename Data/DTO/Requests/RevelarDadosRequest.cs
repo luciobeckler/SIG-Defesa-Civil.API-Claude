@@ -5,10 +5,12 @@
     /// </summary>
     public class RevelarDadosRequest
     {
-        /// <summary>
-        /// ID do usuário que está solicitando o acesso (Atendente, Vistoriador, Admin)
-        /// </summary>
-        public int UsuarioId { get; set; }
+        // Não existe UsuarioId aqui, de propósito.
+        //
+        // Antes, quem pedia dizia no corpo quem era. Isso revelava CPF, RG, e-mail e
+        // telefone para qualquer um, e — pior — gravava o acesso no log de LGPD em
+        // nome do usuário informado, atribuindo a consulta a um servidor real.
+        // A identidade vem do token, por ObterUsuarioIdInterno().
 
         /// <summary>
         /// Justificativa obrigatória para o acesso (compliance LGPD)

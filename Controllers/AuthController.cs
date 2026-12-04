@@ -1,7 +1,9 @@
-namespace SIG_Defesa_Civil.API.Controllers
+﻿namespace SIG_Defesa_Civil.API.Controllers
 {
     using Microsoft.AspNetCore.Authorization;
     using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using SIG_Defesa_Civil.API.Extensions;
     using SIG_Defesa_Civil.API.Data.DTO.Requests.Auth;
     using SIG_Defesa_Civil.API.Enums;
     using SIG_Defesa_Civil.API.Services;
@@ -26,6 +28,7 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <summary>
         /// Autentica um colaborador (ATENDENTE, VISTORIADOR ou ADMIN) e retorna um JWT.
         /// </summary>
+        [EnableRateLimiting(RateLimitingExtensions.Autenticacao)]
         [HttpPost("login")]
         [AllowAnonymous]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
