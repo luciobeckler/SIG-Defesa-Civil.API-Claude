@@ -109,6 +109,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <param name="notificadoId">ID do notificado a remover</param>
         /// <response code="204">Notificado removido</response>
         /// <response code="404">Notificado não encontrado</response>
+        // Destrutivo/exportação: só ADMIN e ATENDENTE. Os dados de produção (12/2026)
+        // mostram que são eles que excluem e operam — o vistoriador quase não usa a conta.
+        [Authorize(Roles = "ADMIN,ATENDENTE")]
         [HttpDelete("notificados/{notificadoId:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]

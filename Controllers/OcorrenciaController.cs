@@ -263,6 +263,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// </remarks>
         /// <response code="200">Planilha gerada</response>
         // GET /api/v1/ocorrencias/exportar
+        // Destrutivo/exportação: só ADMIN e ATENDENTE. Os dados de produção (12/2026)
+        // mostram que são eles que excluem e operam — o vistoriador quase não usa a conta.
+        [Authorize(Roles = "ADMIN,ATENDENTE")]
         [HttpGet("exportar")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         public async Task<IActionResult> Exportar([FromQuery] FiltroOcorrenciaDto filtros)
@@ -462,6 +465,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <param name="motivo">Motivo opcional da exclusão</param>
         /// <response code="204">Excluída com sucesso</response>
         /// <response code="404">Ocorrência não encontrada</response>
+        // Destrutivo/exportação: só ADMIN e ATENDENTE. Os dados de produção (12/2026)
+        // mostram que são eles que excluem e operam — o vistoriador quase não usa a conta.
+        [Authorize(Roles = "ADMIN,ATENDENTE")]
         [HttpDelete("{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -495,6 +501,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <param name="id">ID da ocorrência</param>
         /// <response code="200">Ocorrência restaurada</response>
         /// <response code="404">Ocorrência não encontrada ou não está excluída</response>
+        // Destrutivo/exportação: só ADMIN e ATENDENTE. Os dados de produção (12/2026)
+        // mostram que são eles que excluem e operam — o vistoriador quase não usa a conta.
+        [Authorize(Roles = "ADMIN,ATENDENTE")]
         [HttpPost("{id:int}/restaurar")]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -1224,6 +1233,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <response code="204">Relatório removido</response>
         /// <response code="404">Nenhum relatório encontrado para esta ocorrência</response>
         // DELETE /api/v1/ocorrencias/{id}/relatorio
+        // Destrutivo/exportação: só ADMIN e ATENDENTE. Os dados de produção (12/2026)
+        // mostram que são eles que excluem e operam — o vistoriador quase não usa a conta.
+        [Authorize(Roles = "ADMIN,ATENDENTE")]
         [HttpDelete("{id:int}/relatorio")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]

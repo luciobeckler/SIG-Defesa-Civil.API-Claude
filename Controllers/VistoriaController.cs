@@ -131,6 +131,9 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <param name="agendamentoId">ID do agendamento a excluir</param>
         /// <response code="204">Agendamento removido</response>
         /// <response code="404">Agendamento não encontrado</response>
+        // Destrutivo/exportação: só ADMIN e ATENDENTE. Os dados de produção (12/2026)
+        // mostram que são eles que excluem e operam — o vistoriador quase não usa a conta.
+        [Authorize(Roles = "ADMIN,ATENDENTE")]
         [HttpDelete("agendamentos/{agendamentoId:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
