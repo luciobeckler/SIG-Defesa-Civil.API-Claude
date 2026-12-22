@@ -89,6 +89,13 @@ npm start
   `UseAuthentication()`, porque a cota é por usuário quando há login e por IP quando não há. A equipe
   registra ocorrências pela mesma rota pública que o cidadão; com cota só por IP, o balcão trava.
 - **Upload público** passa pelo `Helper/ValidadorArquivoUpload.cs`: extensão permitida **e** *magic bytes*.
+- **Anti-robô na abertura anônima** (`Services/Captcha/DesafioAntiRoboService.cs` + `GET /ocorrencias/desafio`;
+  no app, `desafio-anti-robo.service.ts`): prova de trabalho SHA-256 (18 bits) + campo-isca `site`.
+  Sem provedor externo — nada do cidadão sai do servidor (LGPD). Equipe logada não passa por ele.
+  O SHA-256 do app é JavaScript puro de propósito: em HTTP o navegador desliga o `crypto.subtle`.
+- **Perfis:** excluir/restaurar/exportar ocorrência e excluir agendamento, notificado e relatório
+  exigem `ADMIN` ou `ATENDENTE` (são eles que operam, pelos dados de produção). Usuário desativado
+  perde o acesso em até 60 s (`OnTokenValidated` com cache).
 - **IP do cliente** confia no `X-Forwarded-For` só porque o nginx o sobrescreve com `$remote_addr`
   (`nginx-comum.conf`). Voltar a `$proxy_add_x_forwarded_for` torna o IP da auditoria forjável.
 - **`.dockerignore`:** nunca `**/*.sql` — `Scripts/BI/views_bi.sql` é recurso embutido; sem ele as
@@ -98,6 +105,13 @@ npm start
 
 - **`~/app/www/app/` guarda os APKs** distribuídos aos tablets e **não vem no build**. Toda troca de
   `www` precisa levá-la junto.
+- **Ambiente de treino** (`~/treino`, exposto por `treino.*` no nginx de produção) usa a **mesma imagem**
+  `app-api:latest`. Depois de um deploy, atualizá-lo com
+  `cd ~/treino && docker compose -p treino up -d --force-recreate --no-build api-treino` e
+  `docker exec app-nginx-1 nginx -s reload` (o nginx guarda o IP antigo do contêiner).
+- **APK:** assinar sempre com a chave de publicação oficial (`Documents\Chaves-SIG-Defesa-Civil`,
+  mesma da 1.6/1.7). Outra chave não instala por cima e obriga a desinstalar — perdendo a fila offline.
+  Com o projeto no OneDrive, as saídas do Gradle vão para `%LOCALAPPDATA%\sig-defesa-civil-android-build`.
 - **`nginx-comum.conf` e `nginx.conf` são bind mount de arquivo**: depois de alterá-los, recriar o
   contêiner (`docker compose up -d --force-recreate nginx`) — reload não enxerga o arquivo novo.
 - **Backup:** `Scripts/Deploy/servidor/backup.sh` (instalado em `~/ops`, cron diário) e

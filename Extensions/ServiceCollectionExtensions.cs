@@ -1,4 +1,4 @@
-namespace SIG_Defesa_Civil.API.Extensions
+﻿namespace SIG_Defesa_Civil.API.Extensions
 {
     using Amazon.S3;
     using global::SIG_Defesa_Civil.API.Data.Configuration.Auth;
@@ -230,6 +230,8 @@ namespace SIG_Defesa_Civil.API.Extensions
                 services.AddScoped<IStorageService, LocalFileSystemStorageService>();
             }
             services.AddScoped<IOcorrenciaService, OcorrenciaService>();
+            // Anti-robô da abertura pública (sem estado: desafio assinado + cache de uso único).
+            services.AddSingleton<global::SIG_Defesa_Civil.API.Services.Captcha.DesafioAntiRoboService>();
             services.AddScoped<IExportacaoOcorrenciaService, ExportacaoOcorrenciaService>();
             services.AddScoped<IDocumentoService, DocumentoService>();
             services.AddScoped<IAvaliacaoRiscoService, AvaliacaoRiscoService>();
