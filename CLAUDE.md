@@ -124,6 +124,12 @@ npm start
 `ABERTA → EM_AVALIACAO → VISTORIA_SOLICITADA → VISTORIA_REALIZADA → NOTIFICADA → ENCERRADA` (+ `CANCELADA`).
 Etapas: 1) abertura, 2) avaliação de risco, 3) agendamento (calendário/agenda, equipe de **até 4** vistoriadores; só o 1º é obrigatório), 4) vistoria presencial (offline, assinatura obrigatória), relatório (gerado a partir de template + retorno do relatório **assinado em PDF**), notificados (propriedade), 6) encaminhamento final. A entrega do relatório é **sempre por e-mail** (não há canal configurável).
 
-## ⚠️ Deploy de produção — pendência crítica
+## Deploy de produção
 
-As migrations foram **achatadas** (o baseline `AlterandoBanco` recria todas as tabelas) e uma delas (`OpcoesPersonalizadasVistoria`) **converte colunas `integer[]→text[]`**, o que falha em tabela com dados. Por isso **um `docker compose up` direto contra o banco atual do servidor quebra**. Há duas saídas — recriar o banco (`down -v`, perde dados) ou uma migração preservando dados. Ver `HANDOFF.md` para o estado exato dessa decisão.
+Produção roda a `master` desde out/2026, com dados reais — **nunca `docker compose down -v`**.
+Roteiro de cada deploy: backup conferido (`~/ops/backup.sh --completo`), commit anotado para
+rollback, `git pull --ff-only`, `docker compose build -q api` **antes** de
+`up -d --no-build api`; front buildado da `master` limpa, enviado para `www.novo`, com
+`www/app` copiada antes da troca por `mv`. Migration que muda tipo de coluna precisa de `USING`
+para preservar dados — teste contra uma cópia do backup. Depois, atualizar o treino.
+O `HANDOFF.md` é um diário de sessões até 09/10/2026, mantido só como histórico.
