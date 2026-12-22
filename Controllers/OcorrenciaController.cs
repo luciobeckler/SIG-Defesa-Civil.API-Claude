@@ -68,8 +68,28 @@ namespace SIG_Defesa_Civil.API.Controllers
         [ProducesResponseType(typeof(ApiResponse<OcorrenciaCriadaDto>), StatusCodes.Status201Created)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status503ServiceUnavailable)]
-        public async Task<IActionResult> CriarOcorrencia([FromForm] CriarOcorrenciaUploadDto upload)
+        public async Task<IActionResult> CriarOcorrencia(
+            [FromForm] CriarOcorrenciaUploadDto upload,
+            [FromServices] SIG_Defesa_Civil.API.Services.Captcha.DesafioAntiRoboService antiRobo)
         {
+            // Anti-robô só na abertura ANÔNIMA. A equipe logada registra pelo balcão
+            // na mesma rota e não passa por isso. A mensagem ao cliente é genérica de
+            // propósito: o motivo exato vai só para o log.
+            if (User.Identity?.IsAuthenticated != true)
+            {
+                var motivo = !string.IsNullOrEmpty(upload.Site)
+                    ? "campo-isca preenchido"
+                    : antiRobo.Validar(upload.Desafio, upload.Assinatura, upload.Nonce);
+                if (motivo != null)
+                {
+                    _logger.LogWarning("Abertura pública recusada pelo anti-robô. IP: {IP}, Motivo: {Motivo}",
+                        ObterIpCliente(), motivo);
+                    return BadRequest(ApiResponse<object>.Error(
+                        "Não foi possível confirmar o envio. Recarregue a página e tente de novo.",
+                        ErrosRequisicoes.VALIDACAO_FALHOU));
+                }
+            }
+
             // Restaure as variáveis para o seu código atual continuar funcionando sem precisar reescrever tudo abaixo:
             var dados = upload.Dados;
             var comprovante = upload.Comprovante;
@@ -204,6 +224,24 @@ namespace SIG_Defesa_Civil.API.Controllers
         /// <response code="400">Protocolo ou identificação não informados</response>
         /// <response code="403">A identificação não corresponde ao solicitante, ou a ocorrência não tem como ser conferida</response>
         /// <response code="404">Protocolo não encontrado</response>
+        // ══════════════════════════════════════════════════════════════════════════
+        // GET /api/v1/ocorrencias/desafio — anti-robô da abertura pública
+        // ══════════════════════════════════════════════════════════════════════════
+
+        /// <summary>
+        /// Entrega um desafio de prova de trabalho para o formulário público de
+        /// abertura. O navegador o resolve e envia a resposta junto com a ocorrência.
+        /// </summary>
+        [AllowAnonymous]
+        [EnableRateLimiting(RateLimitingExtensions.ConsultaPublica)]
+        [HttpGet("desafio")]
+        public IActionResult ObterDesafio(
+            [FromServices] SIG_Defesa_Civil.API.Services.Captcha.DesafioAntiRoboService antiRobo)
+        {
+            var (desafio, assinatura, dificuldade) = antiRobo.Emitir();
+            return Ok(ApiResponse<object>.Success(new { desafio, assinatura, dificuldade }));
+        }
+
         // Consulta publica: protegida por protocolo + identificacao do solicitante,
         // nao por sessao. Devolve dados mascarados.
         [AllowAnonymous]
